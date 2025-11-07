@@ -1,0 +1,117 @@
+---
+- name: Déploiement d'un serveur web statique avec Nginx
+  hosts: web_server
+  become: true
+
+  tasks:
+    - name: Mise à jour du système
+      apt:
+        update_cache: yes
+        upgrade: dist
+
+
+    - name: Installation de Nginx
+      apt:
+        name: nginx
+        state: present
+
+    - name: Démarrage et activation de Nginx
+      systemd:
+        name: nginx
+        state: started
+        enabled: yes
+
+    - name: Création du répertoire du site
+      file:
+        path: /var/www/monsite
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: '0755'
+
+    - name: Déploiement de la page d'accueil
+      copy:
+        src: files/index.html
+        dest: /var/www/monsite/index.html
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Déploiement de la page de contact
+      copy:
+        src: files/contact.html
+        dest: /var/www/monsite/contact.html
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Configuration de Nginx
+      copy: 
+        src: files/nginx.conf
+        dest: /etc/nginx/sites-available/monsite
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Activation du site
+      file: 
+        src: /etc/nginx/sites-available/monsite
+        dest: /etc/nginx/sites-enabled/mnsite
+        state: link
+      notify: restart nginx
+
+    - name: Désactivation du site par défaut 
+      file: 
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: restart nginx
+
+    - name: Installation et configuration de UFW
+      apt:  
+        name: ufw
+        state: present
+
+    - name: Configuration du firewall
+      ufw:
+        rule: allow
+        port: "{{item}}"
+        proto: tcp
+      loop:
+        - 22
+        - 80
+        - 443
+
+    - name: Activation du firewall
+      ufw: 
+        state: enabled
+        policy: deny
+
+    - name: Vérification de la configuration Nginx
+      command: nginx -t
+      register: nginx_check
+      changed_when: false
+
+    - name: Affichage du résultat de la vérification
+      debug:
+        var: nginx_check.stdout
+    
+    - name: Installation de curl pour les tests
+      apt: 
+        name: curl
+        state: present
+
+    - name: Test du site web
+      command: curl -s -o /dev/null -w "%{http_code}" http://localhost
+      register: site_test
+      changed_when: false
+
+    - name: Affichage du statut du test
+      debug: 
+        msg: "Test du site web : HTTP {{site_test.stdout}}"
+
+
+  handlers:
+    - name: restart nginx
+      systemd:
+        name: nginx
+        state: restarted
